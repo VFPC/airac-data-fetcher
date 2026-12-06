@@ -156,17 +156,14 @@ python -m src fetch --cycle 2603
 #    in the separate airac-archiver repo
 ```
 
-### About the dot releases in airac-data
+### About the out.json names in airac-data
 
-The fetcher does **not** create `out.2603.1.json`, `out.2603.2.json`, and so on.
-
-Those files are created later by `airac-archiver` when a cycle is archived. They are archive revisions of the **same AIRAC cycle**, not separate AIRAC cycles:
-
-- `out.2603.1.json` = first archived parser output for AIRAC 2603
-- `out.2603.2.json` = a later re-archive of AIRAC 2603 after a parser rerun or correction
-- `out.2603.3.json` = another later archive of the same cycle
-
-In other words, the number after the second dot is an archive version counter for that cycle.
+The fetcher does **not** create any `out.*.json` file. `airac-archiver` names
+the archived file from the `cycle` field inside it: `out.2612.json` for a first
+upload, `out.2612.1.json` for a different file uploaded after `2612` was live.
+The rule is in vFPC-Hub `Documentation/out_json_release_runbook.md`, "Cycle
+versioning". The `airac-data` README, "Which file went live", records which
+file was uploaded in each cycle.
 
 ---
 
