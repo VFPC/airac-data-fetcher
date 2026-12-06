@@ -23,7 +23,8 @@ fetch
     8. Fetch EI_ENR_4_4_EN.pdf from the AirNav Ireland IAIP package page (non-fatal).
     9. Fetch the EUROCONTROL RAD Excel workbook from nm.eurocontrol.int.
 
-After fetching, run the SRD Parser to produce out.json, then use the
+After fetching, run the SRD Parser (it writes out.<cycle>_rc<n>.json candidates),
+promote the accepted one to out.json, then use the
 airac-archiver tool to package and stage the files: https://github.com/VFPC/airac-archiver
 """
 
@@ -314,7 +315,7 @@ def fetch(cycle: str | None, skip_sct: bool) -> None:
 
     click.echo(f"\nAll files ready in: {work_dir}")
     click.echo(f"Log file: {log_path}")
-    click.echo("Run the SRD Parser, then use airac-archiver when out.json is written.")
+    click.echo("Run the SRD Parser (CYCLE=<cycle>); archive with airac-archiver after promoting out.json.")
     click.echo("  https://github.com/VFPC/airac-archiver")
 
 
