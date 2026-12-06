@@ -19,14 +19,14 @@ For a given AIRAC cycle, the tool:
 
 After `fetch` completes:
 
-- run [VFPC/New-SRDParser](https://github.com/VFPC/New-SRDParser) to produce `out.json`
+- run [VFPC/New-SRDParser](https://github.com/VFPC/New-SRDParser) (`CYCLE=<cycle>`): it writes candidates `out.<cycle>_rc<n>.json` into the cycle folder, and the accepted one is promoted to `out.json` (vFPC-Hub cycle template Step 11)
 - if you want to archive the cycle, run [VFPC/airac-archiver](https://github.com/VFPC/airac-archiver)
 
 ## Related repos
 
 | Repo | Purpose |
 |------|---------|
-| [VFPC/New-SRDParser](https://github.com/VFPC/New-SRDParser) | Reads `Routes.csv`, `.sct`, and `in.json` to produce `out.json` |
+| [VFPC/New-SRDParser](https://github.com/VFPC/New-SRDParser) | Reads `Routes.csv`, `.sct`, and `in.json` from the cycle folder and writes `out.<cycle>_rc<n>.json` candidates there |
 | [VFPC/AIP-Parser](https://github.com/VFPC/AIP-Parser) | Reads the fetched eAIP HTML files |
 | [VFPC/airac-archiver](https://github.com/VFPC/airac-archiver) | Copies allowlisted flat files into `airac-data` and stages them for review |
 | [VFPC/airac-data](https://github.com/VFPC/airac-data) | Long-term archive of prepared cycle files |
@@ -150,7 +150,7 @@ python -m src fetch --cycle 2701 --skip-sct
 python -m src fetch --cycle 2603
 
 # 2. Run New-SRDParser manually against that working directory
-#    (this writes out.json into the cycle folder)
+#    (this writes out.<cycle>_rc<n>.json into the cycle folder; promote the accepted one to out.json)
 
 # 3. If you want to archive the cycle, run airac-archiver
 #    in the separate airac-archiver repo
