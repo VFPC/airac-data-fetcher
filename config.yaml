@@ -9,8 +9,14 @@
 
 # Directory on your machine where per-cycle working directories are created.
 # Each cycle gets a sub-directory named "vFPC YYNN" (e.g. "vFPC 2603").
-# Override in config.local.yaml.
+# Override in config.local.yaml. Must be the same folder as VFPC_CYCLES_ROOT
+# (vFPC-Hub/Documentation/test_data_layout.md); the Hub pre-flight checks this.
 workspace_base: ""
+
+# Local clone of VFPC/airac-data. in.json is copied from the newest archived
+# cycle there, and with --skip-sct so is the sector file. Override in
+# config.local.yaml.
+archive_repo: ""
 
 sources:
   nats_srd:

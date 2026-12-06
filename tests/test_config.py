@@ -12,6 +12,7 @@ from src.config import Config, ConfigError, load
 
 MINIMAL_YAML = """\
 workspace_base: /work
+archive_repo: /archive
 sources:
   nats_srd:
     page_url: ""
@@ -146,10 +147,25 @@ class TestValidation:
 
     def test_sources_section_is_optional(self, tmp_path):
         f = tmp_path / "config.yaml"
-        f.write_text("workspace_base: /work\n", encoding="utf-8")
+        f.write_text("workspace_base: /work\narchive_repo: /archive\n", encoding="utf-8")
         cfg = load(f)
         assert cfg.sources.nats_srd.page_url == ""
         assert cfg.sources.eaip.files == ()
+
+    def test_archive_repo_is_path(self, cfg_file):
+        assert load(cfg_file).archive_repo == Path("/archive")
+
+    def test_missing_archive_repo_raises(self, tmp_path):
+        f = tmp_path / "config.yaml"
+        f.write_text("workspace_base: /work\n", encoding="utf-8")
+        with pytest.raises(ConfigError, match="archive_repo"):
+            load(f)
+
+    def test_empty_archive_repo_raises(self, tmp_path):
+        f = tmp_path / "config.yaml"
+        f.write_text("workspace_base: /work\narchive_repo: ''\n", encoding="utf-8")
+        with pytest.raises(ConfigError, match="archive_repo"):
+            load(f)
 
 
 # ---------------------------------------------------------------------------

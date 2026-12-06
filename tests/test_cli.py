@@ -50,6 +50,7 @@ def _make_config(tmp_path: Path) -> Config:
     workspace.mkdir(exist_ok=True)
     return Config(
         workspace_base=workspace,
+        archive_repo=tmp_path / "airac-data",
         sources=SourcesConfig(
             nats_srd=NatsSrdConfig(page_url="", sheet_name="Routes", notes_sheet="Notes"),
             vatsim_sct=VatsimSctConfig(url=""),
@@ -243,7 +244,7 @@ class TestFetchCommand:
         with (
             patch("src.cli.load", return_value=cfg),
             patch("src.cli.ensure_cycle_dir"),
-            patch("src.cli.copy_in_json_forward", return_value=Path("in.json")),
+            patch("src.cli.copy_in_json_forward", return_value=Path("airac-data/vFPC 2602/in.json")),
             patch("src.cli.fetch_eaip_html", return_value={}),
             patch("src.cli.fetch_srd", return_value={"SRD.xlsx": excel_path}),
             patch("src.cli.convert_srd_excel", return_value={}),
@@ -254,11 +255,55 @@ class TestFetchCommand:
             patch("src.cli.fetch_rad", return_value=Path("RAD_2603_v1_12.xlsx")),
         ):
             result = runner.invoke(cli, ["fetch", "--cycle", "2603"])
-        assert "copied" in result.output
+        assert "from airac-data" in result.output.replace("\\", "/")
 
-    def test_copy_forward_skipped_message_when_not_copied(self, tmp_path):
+    def test_copy_forward_warns_when_no_archived_in_json(self, tmp_path):
         result = self._invoke(tmp_path)
-        assert "skipped" in result.output
+        assert result.exit_code == 0
+        assert "NOT FOUND" in result.output
+        assert "no archived cycle" in result.output
+
+    def test_existing_in_json_is_left_alone(self, tmp_path):
+        work_dir = tmp_path / "workspace" / "vFPC 2603"
+        work_dir.mkdir(parents=True)
+        (work_dir / "in.json").write_text("{}", encoding="utf-8")
+        result = self._invoke(tmp_path)
+        assert "skipped (already present)" in result.output
+
+    def test_skip_sct_carries_forward_and_still_fetches_rad(self, tmp_path):
+        carried = tmp_path / "workspace" / "vFPC 2603" / "UK_2026_02.sct"
+        with (
+            patch("src.cli.carry_forward_sct", return_value=carried) as mock_carry,
+            patch("src.cli.fetch_sct") as mock_fetch_sct,
+        ):
+            result = self._invoke(tmp_path, ["--skip-sct"])
+        assert result.exit_code == 0
+        mock_carry.assert_called_once()
+        mock_fetch_sct.assert_not_called()
+        assert "UK_2026_02.sct, keeping its name" in result.output
+        assert "RAD_2603_v1_12.xlsx" in result.output
+
+    def test_skip_sct_with_nothing_to_carry_still_completes(self, tmp_path):
+        with patch("src.cli.carry_forward_sct", return_value=None):
+            result = self._invoke(tmp_path, ["--skip-sct"])
+        assert result.exit_code == 0
+        assert "All files ready" in result.output
+
+    def test_sct_error_suggests_skip_sct(self, tmp_path):
+        cfg = _make_config(tmp_path)
+        runner = CliRunner()
+        with (
+            patch("src.cli.load", return_value=cfg),
+            patch("src.cli.ensure_cycle_dir"),
+            patch("src.cli.copy_in_json_forward", return_value=None),
+            patch("src.cli.fetch_eaip_html", return_value={}),
+            patch("src.cli.fetch_srd", return_value={"SRD.xlsx": tmp_path / "SRD.xlsx"}),
+            patch("src.cli.convert_srd_excel", return_value={}),
+            patch("src.cli.fetch_sct", side_effect=SctFetchError("no release found")),
+        ):
+            result = runner.invoke(cli, ["fetch", "--cycle", "2603"])
+        assert result.exit_code != 0
+        assert "--skip-sct" in result.output
 
     def test_default_cycle_used_when_no_option(self, tmp_path):
         cfg = _make_config(tmp_path)
@@ -285,6 +330,7 @@ class TestFetchCommand:
         cfg = _make_config(tmp_path)
         cfg = Config(
             workspace_base=cfg.workspace_base,
+            archive_repo=cfg.archive_repo,
             sources=SourcesConfig(
                 nats_srd=NatsSrdConfig(page_url="", sheet_name="Routes", notes_sheet="Notes"),
                 vatsim_sct=VatsimSctConfig(url=""),
@@ -337,6 +383,7 @@ class TestFetchCommand:
         cfg = _make_config(tmp_path)
         cfg = Config(
             workspace_base=cfg.workspace_base,
+            archive_repo=cfg.archive_repo,
             sources=SourcesConfig(
                 nats_srd=NatsSrdConfig(page_url="", sheet_name="Routes", notes_sheet="Notes"),
                 vatsim_sct=VatsimSctConfig(url=""),

@@ -1,15 +1,17 @@
-"""Manage per-AIRAC-cycle directory structure and in.json copy-forward."""
+"""Manage per-AIRAC-cycle directory structure and carry files forward from the archive."""
 
 from __future__ import annotations
 
+import re
 import shutil
-from datetime import timedelta
 from pathlib import Path
 
-from src.airac import AiracCycle, cycle_for_date
+from src.airac import AiracCycle
 
 _IN_JSON = "in.json"
 _DIR_PREFIX = "vFPC "
+_ARCHIVE_DIR_RE = re.compile(r"^vFPC (\d{4})$")
+_SCT_GLOB = "UK_*.sct"
 
 
 def cycle_dir(workspace_base: Path, cycle: AiracCycle) -> Path:
@@ -31,30 +33,58 @@ def ensure_cycle_dir(workspace_base: Path, cycle: AiracCycle) -> Path:
     return path
 
 
-def copy_in_json_forward(workspace_base: Path, cycle: AiracCycle) -> Path | None:
-    """Copy ``in.json`` from the previous cycle's directory into *cycle*'s directory.
+def archived_cycle_dirs_before(archive_repo: Path, cycle: AiracCycle) -> list[Path]:
+    """Return ``vFPC YYNN`` folders in *archive_repo* older than *cycle*, newest first.
 
-    The copy is skipped — returning ``None`` — when any of the following apply:
-
-    - *cycle*'s directory already contains ``in.json`` (never overwrite)
-    - the previous cycle directory does not exist
-    - the previous cycle directory contains no ``in.json``
-
-    When a copy is made the destination path is returned.  The destination
-    directory is created if it does not yet exist.
+    Skipped cycles simply have no folder, so this is the last archived cycle,
+    not the calendar-previous one.
     """
-    dest_dir = cycle_dir(workspace_base, cycle)
-    dest = dest_dir / _IN_JSON
+    if not archive_repo.is_dir():
+        return []
+    found = [
+        p for p in archive_repo.iterdir()
+        if p.is_dir() and (m := _ARCHIVE_DIR_RE.match(p.name)) and m.group(1) < cycle.ident
+    ]
+    return sorted(found, key=lambda p: p.name, reverse=True)
 
+
+def copy_in_json_forward(workspace_base: Path, archive_repo: Path, cycle: AiracCycle) -> Path | None:
+    """Copy ``in.json`` from the newest archived cycle before *cycle* into *cycle*'s directory.
+
+    The archive (``airac-data``) holds the ``in.json`` each released cycle was
+    built from, so a stand-in starting from a fresh clone gets the same file.
+    Returns the source path copied from, or ``None`` when the destination
+    already has ``in.json`` (never overwritten) or no archived cycle has one.
+    """
+    dest = cycle_dir(workspace_base, cycle) / _IN_JSON
     if dest.exists():
         return None
 
-    prev_cycle = cycle_for_date(cycle.effective_date - timedelta(days=1))
-    src = cycle_dir(workspace_base, prev_cycle) / _IN_JSON
+    for folder in archived_cycle_dirs_before(archive_repo, cycle):
+        src = folder / _IN_JSON
+        if src.is_file():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest)
+            return src
+    return None
 
-    if not src.exists():
+
+def carry_forward_sct(workspace_base: Path, archive_repo: Path, cycle: AiracCycle) -> Path | None:
+    """Copy the newest archived ``UK_*.sct`` into *cycle*'s directory, keeping its name.
+
+    Used when VATSIM-UK has published no sector file for *cycle*. Returns the
+    destination path, or ``None`` when the directory already has a sector file
+    or no archived cycle has one.
+    """
+    dest_dir = cycle_dir(workspace_base, cycle)
+    if dest_dir.is_dir() and any(dest_dir.glob(_SCT_GLOB)):
         return None
 
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dest)
-    return dest
+    for folder in archived_cycle_dirs_before(archive_repo, cycle):
+        found = sorted(folder.glob(_SCT_GLOB))
+        if found:
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            dest = dest_dir / found[-1].name
+            shutil.copy2(found[-1], dest)
+            return dest
+    return None

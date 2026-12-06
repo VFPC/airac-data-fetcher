@@ -13,11 +13,12 @@ fetch
     Steps run in order:
 
     1. Create the cycle working directory under workspace_base.
-    2. Copy in.json forward from the previous cycle (skipped if already present).
+    2. Copy in.json from the newest archived cycle in archive_repo (skipped if already present).
     3. Fetch eAIP ENR-2.1, ENR-2.2, ENR-3.2, ENR-3.3, ENR-4.1, ENR-4.2, ENR-4.4 HTML files from the NATS AIP page.
     4. Fetch the SRD Excel zip from NATS and extract the .xlsx file.
     5. Validate and convert the SRD Excel to Routes.csv and Notes.csv.
-    6. Fetch the VATSIM UK sector file (.sct) from the uk-controller-pack release.
+    6. Fetch the VATSIM UK sector file (.sct) from the uk-controller-pack release,
+       or with --skip-sct copy the newest archived one forward under its own name.
     7. Fetch Irish and French ENR 4.4 HTML support files (non-fatal).
     8. Fetch EI_ENR_4_4_EN.pdf from the AirNav Ireland IAIP package page (non-fatal).
     9. Fetch the EUROCONTROL RAD Excel workbook from nm.eurocontrol.int.
@@ -49,6 +50,7 @@ from src.sources.nats_rad import RadFetchError, fetch_rad
 from src.sources.nats_srd import SrdFetchError, fetch_srd
 from src.sources.vatsim_sct import SctFetchError, fetch_sct
 from src.workspace.directory_manager import (
+    carry_forward_sct,
     copy_in_json_forward,
     cycle_dir,
     ensure_cycle_dir,
@@ -162,7 +164,14 @@ def cli() -> None:
     metavar="YYNN",
     help="AIRAC cycle ident to fetch (e.g. 2603). Defaults to the current cycle.",
 )
-def fetch(cycle: str | None) -> None:
+@click.option(
+    "--skip-sct",
+    is_flag=True,
+    default=False,
+    help="VATSIM-UK has no sector file release for this cycle: copy the newest "
+    "archived UK_*.sct forward instead of downloading, so the later steps still run.",
+)
+def fetch(cycle: str | None, skip_sct: bool) -> None:
     """Download all source files for a cycle and convert the SRD Excel to CSV."""
     try:
         cfg = load()
@@ -193,15 +202,26 @@ def fetch(cycle: str | None) -> None:
     cli_logger.info("Cycle: %s", target)
     cli_logger.info("Directory: %s", work_dir)
 
-    # Step 2 — in.json copy-forward
-    _step(2, total, "Copying in.json from previous cycle")
-    result = copy_in_json_forward(cfg.workspace_base, target)
-    if result:
-        _ok(f"copied from previous cycle")
-        cli_logger.info("in.json copied forward from previous cycle to %s", result)
+    # Step 2 — in.json from the archive
+    _step(2, total, "Copying in.json from the last archived cycle")
+    in_json = work_dir / "in.json"
+    if in_json.exists():
+        click.echo(" skipped (already present)")
+        cli_logger.info("in.json already present in %s; not replaced", work_dir)
     else:
-        click.echo(" skipped (already present or no previous cycle found)")
-        cli_logger.info("in.json copy-forward skipped (already present or no previous cycle)")
+        source = copy_in_json_forward(cfg.workspace_base, cfg.archive_repo, target)
+        if source:
+            _ok(f"from {source}")
+            cli_logger.info("in.json copied from %s", source)
+        else:
+            click.echo(" NOT FOUND")
+            click.secho(
+                f"  WARNING: no archived cycle in {cfg.archive_repo} has in.json. "
+                f"Copy the last released in.json to {in_json} before parsing.",
+                fg="yellow",
+                err=True,
+            )
+            cli_logger.warning("No archived in.json found in %s", cfg.archive_repo)
 
     # Step 3 — eAIP HTML
     _step(3, total, "Fetching eAIP HTML (ENR-2.1, ENR-2.2, ENR-3.2, ENR-3.3, ENR-4.1, ENR-4.2, ENR-4.4)")
@@ -231,13 +251,23 @@ def fetch(cycle: str | None) -> None:
     except ExcelValidationError as exc:
         _abort(str(exc))
 
-    # Step 6 — VATSIM SCT
-    _step(6, total, "Fetching VATSIM UK sector file")
-    try:
-        sct_path = fetch_sct(target, work_dir)
-        _ok(sct_path.name)
-    except SctFetchError as exc:
-        _abort(str(exc))
+    # Step 6 — VATSIM SCT, or the archived one carried forward
+    if skip_sct:
+        _step(6, total, "Carrying the last archived sector file forward (--skip-sct)")
+        carried = carry_forward_sct(cfg.workspace_base, cfg.archive_repo, target)
+        if carried:
+            _ok(f"{carried.name}, keeping its name")
+            cli_logger.info("Sector file carried forward: %s", carried)
+        else:
+            click.echo(" skipped (a sector file is already present, or none is archived)")
+            cli_logger.warning("--skip-sct: no sector file carried forward into %s", work_dir)
+    else:
+        _step(6, total, "Fetching VATSIM UK sector file")
+        try:
+            sct_path = fetch_sct(target, work_dir)
+            _ok(sct_path.name)
+        except SctFetchError as exc:
+            _abort(f"{exc}\nIf VATSIM-UK has no release for this cycle, re-run with --skip-sct.")
 
     # Step 7 — foreign ENR 4.4 HTML (non-fatal: warns and continues if unavailable)
     _step(7, total, "Fetching Irish/French ENR 4.4 HTML")
