@@ -7,6 +7,8 @@ import pytest
 
 from src.airac import cycle_for_date
 from src.workspace.directory_manager import (
+    archived_cycle_dirs_before,
+    carry_forward_sct,
     copy_in_json_forward,
     cycle_dir,
     ensure_cycle_dir,
@@ -72,81 +74,119 @@ class TestEnsureCycleDir:
 
 
 # ---------------------------------------------------------------------------
+# archive helpers
+# ---------------------------------------------------------------------------
+
+def _archive_cycle(archive: Path, ident: str, files: dict[str, str]) -> Path:
+    """Create ``archive/vFPC <ident>`` holding *files* (name -> text)."""
+    folder = archive / f"vFPC {ident}"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        (folder / name).write_text(text, encoding="utf-8")
+    return folder
+
+
+class TestArchivedCycleDirsBefore:
+    def test_newest_first_and_only_older_cycles(self, tmp_path):
+        archive = tmp_path / "airac-data"
+        for ident in ("2512", "2601", "2602", "2603"):
+            _archive_cycle(archive, ident, {})
+        (archive / "scripts").mkdir()
+        names = [p.name for p in archived_cycle_dirs_before(archive, CYCLE_2602)]
+        assert names == ["vFPC 2601", "vFPC 2512"]
+
+    def test_missing_archive_repo_gives_nothing(self, tmp_path):
+        assert archived_cycle_dirs_before(tmp_path / "nope", CYCLE_2602) == []
+
+
+# ---------------------------------------------------------------------------
 # copy_in_json_forward
 # ---------------------------------------------------------------------------
 
 class TestCopyInJsonForward:
-    def _make_prev_in_json(self, workspace: Path, content: str = "{}") -> Path:
-        """Write in.json into the 2601 (previous) cycle directory."""
-        prev_dir = cycle_dir(workspace, CYCLE_2601)
-        prev_dir.mkdir(parents=True, exist_ok=True)
-        src = prev_dir / "in.json"
-        src.write_text(content, encoding="utf-8")
-        return src
+    def test_copies_from_the_newest_archived_cycle(self, tmp_path):
+        archive = tmp_path / "airac-data"
+        _archive_cycle(archive, "2512", {"in.json": '{"from": "2512"}'})
+        src = _archive_cycle(archive, "2601", {"in.json": '{"from": "2601"}'}) / "in.json"
+        result = copy_in_json_forward(tmp_path / "work", archive, CYCLE_2602)
+        assert result == src
+        dest = cycle_dir(tmp_path / "work", CYCLE_2602) / "in.json"
+        assert dest.read_text(encoding="utf-8") == '{"from": "2601"}'
 
-    def test_copies_file_when_dest_missing(self, tmp_path):
-        self._make_prev_in_json(tmp_path, '{"test": true}')
-        ensure_cycle_dir(tmp_path, CYCLE_2602)
-        result = copy_in_json_forward(tmp_path, CYCLE_2602)
-        assert result is not None
-        assert result.exists()
+    def test_skipped_calendar_cycle_uses_last_archived(self, tmp_path):
+        """No 2601 archive (skipped cycle): 2602 still gets 2512's in.json."""
+        archive = tmp_path / "airac-data"
+        _archive_cycle(archive, "2512", {"in.json": '{"from": "2512"}'})
+        assert copy_in_json_forward(tmp_path / "work", archive, CYCLE_2602) is not None
+        dest = cycle_dir(tmp_path / "work", CYCLE_2602) / "in.json"
+        assert "2512" in dest.read_text(encoding="utf-8")
 
-    def test_returns_destination_path(self, tmp_path):
-        self._make_prev_in_json(tmp_path)
-        ensure_cycle_dir(tmp_path, CYCLE_2602)
-        result = copy_in_json_forward(tmp_path, CYCLE_2602)
-        assert result == cycle_dir(tmp_path, CYCLE_2602) / "in.json"
-
-    def test_content_is_preserved(self, tmp_path):
-        payload = '{"cycle": "2601", "data": 42}'
-        self._make_prev_in_json(tmp_path, payload)
-        ensure_cycle_dir(tmp_path, CYCLE_2602)
-        copy_in_json_forward(tmp_path, CYCLE_2602)
-        dest = cycle_dir(tmp_path, CYCLE_2602) / "in.json"
-        assert dest.read_text(encoding="utf-8") == payload
+    def test_ignores_the_working_folder_of_the_previous_cycle(self, tmp_path):
+        work = tmp_path / "work"
+        prev = cycle_dir(work, CYCLE_2601)
+        prev.mkdir(parents=True)
+        (prev / "in.json").write_text('{"from": "sandbox"}', encoding="utf-8")
+        archive = tmp_path / "airac-data"
+        _archive_cycle(archive, "2601", {"in.json": '{"from": "archive"}'})
+        copy_in_json_forward(work, archive, CYCLE_2602)
+        assert "archive" in (cycle_dir(work, CYCLE_2602) / "in.json").read_text(encoding="utf-8")
 
     def test_does_not_overwrite_existing_in_json(self, tmp_path):
-        self._make_prev_in_json(tmp_path, '{"from": "prev"}')
-        dest_dir = ensure_cycle_dir(tmp_path, CYCLE_2602)
-        existing = dest_dir / "in.json"
+        archive = tmp_path / "airac-data"
+        _archive_cycle(archive, "2601", {"in.json": '{"from": "archive"}'})
+        existing = ensure_cycle_dir(tmp_path / "work", CYCLE_2602) / "in.json"
         existing.write_text('{"from": "current"}', encoding="utf-8")
-        result = copy_in_json_forward(tmp_path, CYCLE_2602)
-        assert result is None
+        assert copy_in_json_forward(tmp_path / "work", archive, CYCLE_2602) is None
         assert existing.read_text(encoding="utf-8") == '{"from": "current"}'
 
-    def test_returns_none_when_prev_dir_missing(self, tmp_path):
-        ensure_cycle_dir(tmp_path, CYCLE_2602)
-        assert copy_in_json_forward(tmp_path, CYCLE_2602) is None
+    def test_returns_none_when_no_archive_has_in_json(self, tmp_path):
+        archive = tmp_path / "airac-data"
+        _archive_cycle(archive, "2601", {"Routes.csv": ""})
+        assert copy_in_json_forward(tmp_path / "work", archive, CYCLE_2602) is None
+        assert not (cycle_dir(tmp_path / "work", CYCLE_2602) / "in.json").exists()
 
-    def test_returns_none_when_prev_in_json_missing(self, tmp_path):
-        # Create prev dir but without in.json
-        cycle_dir(tmp_path, CYCLE_2601).mkdir(parents=True)
-        ensure_cycle_dir(tmp_path, CYCLE_2602)
-        assert copy_in_json_forward(tmp_path, CYCLE_2602) is None
+    def test_never_copies_from_a_later_cycle(self, tmp_path):
+        archive = tmp_path / "airac-data"
+        _archive_cycle(archive, "2603", {"in.json": "{}"})
+        assert copy_in_json_forward(tmp_path / "work", archive, CYCLE_2602) is None
 
-    def test_creates_dest_dir_if_needed(self, tmp_path):
-        self._make_prev_in_json(tmp_path)
-        # Do NOT call ensure_cycle_dir first — copy_in_json_forward must handle it
-        result = copy_in_json_forward(tmp_path, CYCLE_2602)
-        assert result is not None
-        assert result.exists()
-
-    def test_copy_uses_correct_previous_cycle(self, tmp_path):
-        """The previous cycle of 2602 must be 2601, not some other cycle."""
-        self._make_prev_in_json(tmp_path, '{"marker": "2601"}')
-        copy_in_json_forward(tmp_path, CYCLE_2602)
-        dest = cycle_dir(tmp_path, CYCLE_2602) / "in.json"
-        assert '"marker": "2601"' in dest.read_text(encoding="utf-8")
-
-    def test_year_boundary_copy(self, tmp_path):
-        """Copy forward across a year boundary: 2313 → 2401."""
+    def test_year_boundary(self, tmp_path):
+        """2401's last archived cycle is 2313."""
+        archive = tmp_path / "airac-data"
+        _archive_cycle(archive, "2313", {"in.json": '{"year_boundary": true}'})
         cycle_2401 = cycle_for_date(date(2024, 1, 25))
-        cycle_2313 = cycle_for_date(date(2023, 12, 28))
+        result = copy_in_json_forward(tmp_path / "work", archive, cycle_2401)
+        assert result == archive / "vFPC 2313" / "in.json"
 
-        prev_dir = cycle_dir(tmp_path, cycle_2313)
-        prev_dir.mkdir(parents=True)
-        (prev_dir / "in.json").write_text('{"year_boundary": true}', encoding="utf-8")
 
-        result = copy_in_json_forward(tmp_path, cycle_2401)
-        assert result is not None
-        assert "year_boundary" in result.read_text(encoding="utf-8")
+# ---------------------------------------------------------------------------
+# carry_forward_sct
+# ---------------------------------------------------------------------------
+
+class TestCarryForwardSct:
+    def test_copies_newest_archived_sct_keeping_its_name(self, tmp_path):
+        archive = tmp_path / "airac-data"
+        _archive_cycle(archive, "2512", {"UK_2025_13.sct": "old"})
+        _archive_cycle(archive, "2601", {"UK_2026_01.sct": "jan"})
+        result = carry_forward_sct(tmp_path / "work", archive, CYCLE_2602)
+        assert result == cycle_dir(tmp_path / "work", CYCLE_2602) / "UK_2026_01.sct"
+        assert result.read_text(encoding="utf-8") == "jan"
+
+    def test_does_nothing_when_a_sector_file_is_present(self, tmp_path):
+        archive = tmp_path / "airac-data"
+        _archive_cycle(archive, "2601", {"UK_2026_01.sct": "jan"})
+        work_dir = ensure_cycle_dir(tmp_path / "work", CYCLE_2602)
+        (work_dir / "UK_2026_02.sct").write_text("feb", encoding="utf-8")
+        assert carry_forward_sct(tmp_path / "work", archive, CYCLE_2602) is None
+        assert not (work_dir / "UK_2026_01.sct").exists()
+
+    def test_skips_archived_cycles_without_a_sector_file(self, tmp_path):
+        archive = tmp_path / "airac-data"
+        _archive_cycle(archive, "2512", {"UK_2025_13.sct": "dec"})
+        _archive_cycle(archive, "2601", {"in.json": "{}"})
+        result = carry_forward_sct(tmp_path / "work", archive, CYCLE_2602)
+        assert result is not None and result.name == "UK_2025_13.sct"
+
+    def test_returns_none_when_nothing_archived(self, tmp_path):
+        assert carry_forward_sct(tmp_path / "work", tmp_path / "airac-data", CYCLE_2602) is None
+

@@ -9,10 +9,10 @@ This tool fetches and prepares source files. It does **not** run `New-SRDParser`
 For a given AIRAC cycle, the tool:
 
 1. Creates the cycle working directory (`vFPC YYNN/`)
-2. Copies `in.json` forward from the previous cycle
+2. Copies `in.json` from the newest archived cycle in your `airac-data` clone
 3. Downloads the UK eAIP HTML files needed by downstream tools
 4. Downloads the NATS SRD workbook and converts it to `Routes.csv` and `Notes.csv`
-5. Downloads the VATSIM UK sector file (`.sct`)
+5. Downloads the VATSIM UK sector file (`.sct`), or with `--skip-sct` copies the newest archived one forward
 6. Attempts to fetch Irish and French ENR 4.4 HTML as non-fatal support inputs
 7. Attempts to fetch the Irish ENR 4.4 PDF as a non-fatal support input
 8. Downloads the EUROCONTROL RAD workbook
@@ -54,14 +54,17 @@ All configuration lives in `config.yaml` at the project root. Create a `config.l
 
 ```yaml
 workspace_base: "C:\\path\\to\\your\\vFPC files"
+archive_repo:   "C:\\path\\to\\your\\airac-data"
 ```
 
-- `workspace_base` — directory where per-cycle working folders are created. Each cycle gets a subfolder named `vFPC YYNN` (for example `vFPC 2603`).
+- `workspace_base` — directory where per-cycle working folders are created. Each cycle gets a subfolder named `vFPC YYNN` (for example `vFPC 2603`). It must be the same folder as `VFPC_CYCLES_ROOT` (see `vFPC-Hub/Documentation/test_data_layout.md`); the Hub pre-flight checks this.
+- `archive_repo` — your local clone of [VFPC/airac-data](https://github.com/VFPC/airac-data). `in.json` is copied from the newest archived cycle older than the one being fetched (so a skipped cycle does not matter), and `--skip-sct` copies the sector file from there.
 
 ### Full config reference
 
 ```yaml
 workspace_base: ""          # required — override in config.local.yaml
+archive_repo: ""            # required — override in config.local.yaml
 
 sources:
   nats_srd:
@@ -110,17 +113,27 @@ Omit `--cycle` to use the current active AIRAC cycle:
 python -m src fetch
 ```
 
+When VATSIM-UK has published no sector file release for the cycle, the sector
+step fails and stops the run before the RAD workbook. Re-run with `--skip-sct`:
+the newest archived `UK_YYYY_NN.sct` is copied into the cycle folder under its
+own name and the remaining steps run. The parser labels its output with the
+cycle folder's cycle, and the archiver records the file as carried forward.
+
+```
+python -m src fetch --cycle 2701 --skip-sct
+```
+
 ### What gets written to the working directory
 
 | File | Source |
 |------|--------|
-| `in.json` | Copied forward from the previous cycle's directory |
+| `in.json` | Copied from `<archive_repo>\vFPC <newest archived cycle>\in.json`; the source path is printed. Never overwrites an existing `in.json`; if no archived cycle has one, a warning names the file to copy by hand |
 | `EG-ENR-3.2-en-GB.html` | NATS AIP offline HTML download |
 | `EG-ENR-3.3-en-GB.html` | NATS AIP offline HTML download |
 | `EG-ENR-4.1-en-GB.html` | NATS AIP offline HTML download |
 | `EG-ENR-4.2-en-GB.html` | NATS AIP offline HTML download |
 | `EG-ENR-4.4-en-GB.html` | NATS AIP offline HTML download |
-| `UK_YYYY_NN.sct` | VATSIM-UK uk-controller-pack release |
+| `UK_YYYY_NN.sct` | VATSIM-UK uk-controller-pack release; with `--skip-sct`, the newest archived sector file under its own name |
 | `Routes.csv` | Converted from the NATS SRD Excel workbook |
 | `Notes.csv` | Converted from the NATS SRD Excel workbook |
 | `EI-ENR-4.4-en-IE.html` | AirNav Ireland eAIP cycle HTML fetch, when available |
@@ -225,7 +238,7 @@ src/
     excel_to_csv.py         SRD Excel to CSV converter and validator
     zip_handler.py          Shared HTTP zip downloader
   workspace/
-    directory_manager.py    Cycle directory creation and in.json copy-forward
+    directory_manager.py    Cycle directory creation; in.json and --skip-sct carry-forward from airac-data
 tests/
   test_airac.py
   test_config.py
