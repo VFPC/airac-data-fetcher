@@ -474,3 +474,79 @@ class TestCliHelp:
         runner = CliRunner()
         result = runner.invoke(cli, ["--help"])
         assert "fetch" in result.output
+
+    def test_convert_in_help_output(self):
+        runner = CliRunner()
+        result = runner.invoke(cli, ["--help"])
+        assert "convert" in result.output
+
+
+# ---------------------------------------------------------------------------
+# convert command
+# ---------------------------------------------------------------------------
+
+class TestConvertCommand:
+    def _workbook(self, tmp_path: Path) -> Path:
+        path = tmp_path / "srd.xlsx"
+        path.write_bytes(b"not read: convert_srd_excel is patched")
+        return path
+
+    def _fake_convert(self, excel_path: Path, dest_dir: Path, cycle) -> dict[str, Path]:
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        routes = dest_dir / "Routes.csv"
+        notes = dest_dir / "Notes.csv"
+        routes.write_text("header\nrow1\nrow2\n", encoding="utf-8")
+        notes.write_text("header\nnote1\n", encoding="utf-8")
+        return {"Routes": routes, "Notes": notes}
+
+    def test_writes_csvs_next_to_workbook_and_reports_rows(self, tmp_path):
+        workbook = self._workbook(tmp_path)
+        with patch("src.cli.convert_srd_excel", side_effect=self._fake_convert) as conv:
+            result = CliRunner().invoke(cli, ["convert", "--cycle", "2603", "--workbook", str(workbook)])
+        assert result.exit_code == 0, result.output
+        assert conv.call_args.args[1] == tmp_path
+        assert conv.call_args.args[2].ident == "2603"
+        assert "Routes.csv: 2 rows" in result.output
+        assert "Notes.csv: 1 rows" in result.output
+
+    def test_out_dir_is_used(self, tmp_path):
+        workbook = self._workbook(tmp_path)
+        out = tmp_path / "export"
+        with patch("src.cli.convert_srd_excel", side_effect=self._fake_convert) as conv:
+            result = CliRunner().invoke(
+                cli, ["convert", "-c", "2603", "-w", str(workbook), "--out-dir", str(out)]
+            )
+        assert result.exit_code == 0, result.output
+        assert conv.call_args.args[1] == out
+        assert (out / "Routes.csv").exists()
+
+    def test_refuses_to_overwrite_without_force(self, tmp_path):
+        workbook = self._workbook(tmp_path)
+        (tmp_path / "Routes.csv").write_text("curated\n", encoding="utf-8")
+        with patch("src.cli.convert_srd_excel", side_effect=self._fake_convert) as conv:
+            result = CliRunner().invoke(cli, ["convert", "-c", "2603", "-w", str(workbook)])
+        assert result.exit_code == 1
+        assert "--force" in result.output
+        conv.assert_not_called()
+        assert (tmp_path / "Routes.csv").read_text(encoding="utf-8") == "curated\n"
+
+    def test_force_overwrites(self, tmp_path):
+        workbook = self._workbook(tmp_path)
+        (tmp_path / "Routes.csv").write_text("curated\n", encoding="utf-8")
+        with patch("src.cli.convert_srd_excel", side_effect=self._fake_convert):
+            result = CliRunner().invoke(cli, ["convert", "-c", "2603", "-w", str(workbook), "--force"])
+        assert result.exit_code == 0, result.output
+        assert (tmp_path / "Routes.csv").read_text(encoding="utf-8").startswith("header")
+
+    def test_validation_error_aborts(self, tmp_path):
+        workbook = self._workbook(tmp_path)
+        with patch("src.cli.convert_srd_excel", side_effect=ExcelValidationError("date mismatch")):
+            result = CliRunner().invoke(cli, ["convert", "-c", "2603", "-w", str(workbook)])
+        assert result.exit_code == 1
+        assert "date mismatch" in result.output
+
+    def test_missing_workbook_is_a_usage_error(self, tmp_path):
+        result = CliRunner().invoke(
+            cli, ["convert", "-c", "2603", "-w", str(tmp_path / "missing.xlsx")]
+        )
+        assert result.exit_code == 2
