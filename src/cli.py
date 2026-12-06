@@ -23,6 +23,11 @@ fetch
     8. Fetch EI_ENR_4_4_EN.pdf from the AirNav Ireland IAIP package page (non-fatal).
     9. Fetch the EUROCONTROL RAD Excel workbook from nm.eurocontrol.int.
 
+convert
+    Step 5 on its own: validate an SRD workbook already on disk and export
+    Routes.csv and Notes.csv. Use it to re-create the untouched NATS export
+    from an archived workbook.
+
 After fetching, run the SRD Parser (it writes out.<cycle>_rc<n>.json candidates),
 promote the accepted one to out.json, then use the
 airac-archiver tool to package and stage the files: https://github.com/VFPC/airac-archiver
@@ -317,6 +322,61 @@ def fetch(cycle: str | None, skip_sct: bool) -> None:
     click.echo(f"Log file: {log_path}")
     click.echo("Run the SRD Parser (CYCLE=<cycle>); archive with airac-archiver after promoting out.json.")
     click.echo("  https://github.com/VFPC/airac-archiver")
+
+
+# ---------------------------------------------------------------------------
+# convert command
+# ---------------------------------------------------------------------------
+
+@cli.command()
+@click.option(
+    "--cycle", "-c",
+    required=True,
+    metavar="YYNN",
+    help="AIRAC cycle the workbook belongs to; its \"What's New\" date is checked against it.",
+)
+@click.option(
+    "--workbook", "-w",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="The NATS SRD workbook (.xlsx), for example from an airac-data cycle folder.",
+)
+@click.option(
+    "--out-dir", "-o",
+    default=None,
+    type=click.Path(file_okay=False, path_type=Path),
+    help="Folder for Routes.csv and Notes.csv. Defaults to the workbook's folder.",
+)
+@click.option(
+    "--force",
+    is_flag=True,
+    default=False,
+    help="Overwrite an existing Routes.csv or Notes.csv in the output folder.",
+)
+def convert(cycle: str, workbook: Path, out_dir: Path | None, force: bool) -> None:
+    """Convert an SRD workbook on disk to Routes.csv and Notes.csv (fetch step 5 alone)."""
+    try:
+        target = _resolve_cycle(cycle)
+    except click.BadParameter as exc:
+        _abort(str(exc))
+
+    dest = out_dir or workbook.parent
+    existing = [dest / name for name in ("Routes.csv", "Notes.csv") if (dest / name).exists()]
+    if existing and not force:
+        _abort(
+            f"{', '.join(p.name for p in existing)} already in {dest}. A curated Routes.csv "
+            "would be lost: choose another --out-dir, or pass --force to overwrite."
+        )
+
+    try:
+        csv_files = convert_srd_excel(workbook, dest, target)
+    except ExcelValidationError as exc:
+        _abort(str(exc))
+
+    for name, path in csv_files.items():
+        with path.open(encoding="utf-8") as fh:
+            rows = sum(1 for _ in fh) - 1
+        click.echo(f"{name}.csv: {rows} rows  ({path})")
 
 
 # ---------------------------------------------------------------------------

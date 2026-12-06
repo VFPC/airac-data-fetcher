@@ -123,6 +123,22 @@ cycle folder's cycle, and the archiver records the file as carried forward.
 python -m src fetch --cycle 2701 --skip-sct
 ```
 
+### Convert a workbook you already have
+
+`convert` runs step 4's conversion on its own: it checks the workbook's
+"What's New" date against the cycle and writes `Routes.csv` and `Notes.csv`.
+Use it to re-create the untouched NATS export from an archived workbook (the
+2612 archive has no untouched `Routes.csv`). It refuses to overwrite an
+existing `Routes.csv` or `Notes.csv` unless you pass `--force`, so a curated
+file is not lost by accident.
+
+```
+python -m src convert --cycle 2612 --workbook "<airac-data>\vFPC 2612\UK and Ireland SRD 26 November 2026_Excel and Notes.xlsx" --out-dir "<folder>"
+```
+
+For 2612 this gives 32,544 routes, byte-identical to the export the 2612
+curation started from.
+
 ### What gets written to the working directory
 
 | File | Source |
