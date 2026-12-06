@@ -1,6 +1,6 @@
 # AIRAC Data Fetcher — Next Session Prompt
 
-_Last updated: 2026-10-01_
+_Last updated: 2026-12-06_
 
 ---
 
@@ -15,8 +15,9 @@ The ecosystem map is at `vFPC-Hub/Documentation/ecosystem.md`.
 
 ## Current State
 
-**Branch:** `main` — all issues closed, no open work
-**Tests:** 294 passing, 0 skipped
+**Branch:** `main` — all issues closed, no open work (2026-12-06)
+**Tests:** 305 passing, 0 skipped
+**Config:** `workspace_base` (must equal `VFPC_CYCLES_ROOT`) and `archive_repo` (required)
 **Status:** Production-ready and in active use
 
 ---
@@ -26,7 +27,7 @@ The ecosystem map is at `vFPC-Hub/Documentation/ecosystem.md`.
 Downloads and prepares all input files for each AIRAC cycle:
 
 1. Creates the cycle working directory (`vFPC YYNN/`)
-2. Copies `in.json` forward from the previous cycle
+2. Copies `in.json` from the newest archived cycle in `archive_repo` (`--skip-sct` also carries the archived `.sct`)
 3. Fetches eAIP ENR-3.2, ENR-3.3, ENR-4.1, ENR-4.2, and all AD 2.2 HTML (NATS AIP page)
 4. Fetches and extracts the NATS SRD Excel file
 5. Converts SRD Excel → `Routes.csv` + `Notes.csv`

@@ -1,8 +1,27 @@
 # AIRAC Data Fetcher — Session Status Summary
 
-_Last updated: 2026-10-01_
+_Last updated: 2026-12-06_
 
 ---
+
+### Session 2026-12-06: in.json from airac-data, --skip-sct (VFP-471)
+
+**Scope:** airac-data-fetcher, part of the one-cycle-folder change (Hub VFP-471)
+
+- `in.json` is copied from the newest archived cycle in `archive_repo`
+  (`airac-data`), not the calendar-previous working folder; `archive_repo` is
+  now a required config key. The source path is printed; a missing archive
+  prints a warning. Fixes the three stand-in cases in audit data-pipeline F1.
+- `--skip-sct`: when VATSIM-UK has no release, copy the newest archived
+  `UK_*.sct` forward under its own name so the RAD step still runs.
+- README/CLI text: the parser writes `out.<cycle>_rc<n>.json`; `out.json` is
+  promoted in template Step 11.
+
+**Validation:** 305 passed. Live `fetch --cycle 2612 --skip-sct` from a
+worktree: in.json from `airac-data\vFPC 2611`, `UK_2026_11.sct` carried, RAD
+workbook fetched. Also run as template Step 1 in the 2612 walk-through.
+
+**Commits:** `b5ee7d9` (#31), `d0f2f09` (#32)
 
 ### Session 2026-10-01: fly-fix #29 — SCT zip casing/path mismatch (PR #28)
 
