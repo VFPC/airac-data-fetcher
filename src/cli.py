@@ -177,7 +177,14 @@ def cli() -> None:
     help="VATSIM-UK has no sector file release for this cycle: copy the newest "
     "archived UK_*.sct forward instead of downloading, so the later steps still run.",
 )
-def fetch(cycle: str | None, skip_sct: bool) -> None:
+@click.option(
+    "--force",
+    is_flag=True,
+    default=False,
+    help="Re-convert the SRD workbook even if Routes.csv or Notes.csv is already in "
+    "the cycle folder. Without it a re-run keeps them, so curation is not lost.",
+)
+def fetch(cycle: str | None, skip_sct: bool, force: bool) -> None:
     """Download all source files for a cycle and convert the SRD Excel to CSV."""
     try:
         cfg = load()
@@ -251,11 +258,16 @@ def fetch(cycle: str | None, skip_sct: bool) -> None:
 
     # Step 5 — Excel → CSV conversion
     _step(5, total, "Converting SRD Excel to CSV")
-    try:
-        csv_files = convert_srd_excel(excel_path, work_dir, target)
-        _ok(", ".join(p.name for p in csv_files.values()))
-    except ExcelValidationError as exc:
-        _abort(str(exc))
+    existing = [name for name in ("Routes.csv", "Notes.csv") if (work_dir / name).exists()]
+    if existing and not force:
+        click.echo(f" skipped ({', '.join(existing)} already present; --force re-converts)")
+        cli_logger.info("%s already present in %s; not replaced", ", ".join(existing), work_dir)
+    else:
+        try:
+            csv_files = convert_srd_excel(excel_path, work_dir, target)
+            _ok(", ".join(p.name for p in csv_files.values()))
+        except ExcelValidationError as exc:
+            _abort(str(exc))
 
     # Step 6 — VATSIM SCT, or the archived one carried forward
     if skip_sct:
