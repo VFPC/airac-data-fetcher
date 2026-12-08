@@ -120,8 +120,14 @@ own name and the remaining steps run. The parser labels its output with the
 cycle folder's cycle, and the archiver records the file as carried forward.
 
 ```
-python -m src fetch --cycle 2701 --skip-sct
+python -m src fetch --cycle 2613 --skip-sct
 ```
+
+Re-running `fetch` for a cycle is safe for curated files: it downloads the
+sources again but keeps an `in.json`, `Routes.csv` or `Notes.csv` already in the
+cycle folder, and says "skipped". Pass `--force` only to re-convert the SRD
+workbook on purpose; it overwrites `Routes.csv` and `Notes.csv`, losing any
+curation.
 
 ### Convert a workbook you already have
 
@@ -150,8 +156,8 @@ curation started from.
 | `EG-ENR-4.2-en-GB.html` | NATS AIP offline HTML download |
 | `EG-ENR-4.4-en-GB.html` | NATS AIP offline HTML download |
 | `UK_YYYY_NN.sct` | VATSIM-UK uk-controller-pack release; with `--skip-sct`, the newest archived sector file under its own name |
-| `Routes.csv` | Converted from the NATS SRD Excel workbook |
-| `Notes.csv` | Converted from the NATS SRD Excel workbook |
+| `Routes.csv` | Converted from the NATS SRD Excel workbook; an existing one is kept unless `--force` |
+| `Notes.csv` | Converted from the NATS SRD Excel workbook; an existing one is kept unless `--force` |
 | `EI-ENR-4.4-en-IE.html` | AirNav Ireland eAIP cycle HTML fetch, when available |
 | `FR-ENR-4.4-fr-FR.html` | SIA France eAIP cycle HTML fetch, when available |
 | `EI_ENR_4_4_EN.pdf` | Irish IAIP package page fetch, when available |

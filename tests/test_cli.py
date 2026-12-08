@@ -270,6 +270,23 @@ class TestFetchCommand:
         result = self._invoke(tmp_path)
         assert "skipped (already present)" in result.output
 
+    def test_existing_csvs_are_not_reconverted(self, tmp_path):
+        work_dir = tmp_path / "workspace" / "vFPC 2603"
+        work_dir.mkdir(parents=True)
+        (work_dir / "Routes.csv").write_text("curated", encoding="utf-8")
+        result = self._invoke(tmp_path)
+        assert result.exit_code == 0
+        assert "skipped (Routes.csv already present; --force re-converts)" in result.output
+
+    def test_force_reconverts_existing_csvs(self, tmp_path):
+        work_dir = tmp_path / "workspace" / "vFPC 2603"
+        work_dir.mkdir(parents=True)
+        (work_dir / "Routes.csv").write_text("curated", encoding="utf-8")
+        result = self._invoke(tmp_path, ["--force"])
+        assert result.exit_code == 0
+        assert "already present; --force" not in result.output
+        assert "Routes.csv, Notes.csv" in result.output
+
     def test_skip_sct_carries_forward_and_still_fetches_rad(self, tmp_path):
         carried = tmp_path / "workspace" / "vFPC 2603" / "UK_2026_02.sct"
         with (
