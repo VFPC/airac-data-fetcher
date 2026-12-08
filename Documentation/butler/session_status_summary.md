@@ -1,8 +1,24 @@
 # AIRAC Data Fetcher — Session Status Summary
 
-_Last updated: 2026-12-06_
+_Last updated: 2026-12-08_
 
 ---
+
+### Session 2026-12-08: a fetch re-run keeps curated CSVs (PR #35)
+
+**Scope:** airac-data-fetcher, from the Hub doc re-check (data-pipeline N1)
+
+- Since one cycle folder, `fetch` writes into the folder the operator
+  curates; a re-run (for example after a late VATSIM-UK release) re-converted
+  the SRD workbook over the curated `Routes.csv` and `Notes.csv`. Now step 5
+  is skipped when either exists ("already present; --force re-converts"), as
+  for `in.json`; `--force` re-converts on purpose (Janet's choice).
+- README: re-run behaviour, file table, `--skip-sct` example uses 2613 (the
+  next cycle; 2701 is 2027-01-21).
+
+**Validation:** 314 passed (two new tests).
+
+**Commit:** `bc81d71` (squash of #35). README gaps still open: Hub Linear VFP-478.
 
 ### Session 2026-12-06: in.json from airac-data, --skip-sct (VFP-471)
 
