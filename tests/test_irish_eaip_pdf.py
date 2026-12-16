@@ -7,16 +7,19 @@ All filesystem writes go through pytest's tmp_path fixture.
 from __future__ import annotations
 
 import urllib.error
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import pytest
 
+from src.airac import cycle_for_date
 from src.sources.irish_eaip_pdf import (
     IrishEaipFetchError,
     PDF_FILENAME,
     _BASE_URL,
     _IAIP_PACKAGE_URL,
+    _cycle_pdf_url,
     _find_enr44_url,
     _fetch_page,
     fetch_irish_enr44,
@@ -225,4 +228,71 @@ class TestFetchIrishEnr44NonFatal:
         err = urllib.error.URLError("offline")
         with patch("src.sources.irish_eaip_pdf._fetch_page", side_effect=err):
             fetch_irish_enr44(tmp_path)
+        assert not (tmp_path / PDF_FILENAME).exists()
+
+    def test_non_pdf_response_is_discarded(self, tmp_path):
+        html = _make_iaip_page()
+        with _patch_fetch_page(html), _patch_download_pdf(b"<html>error page</html>"):
+            result = fetch_irish_enr44(tmp_path)
+        assert result is None
+        assert not (tmp_path / PDF_FILENAME).exists()
+
+
+# ---------------------------------------------------------------------------
+# fetch_irish_enr44 — cycle-folder fallback
+# ---------------------------------------------------------------------------
+
+CYCLE_2612 = cycle_for_date(date(2026, 11, 26))
+CYCLE_2612_PDF_URL = "https://www.airnav.ie/AIRAC/2026-11-26-AIRAC/pdf/EI_ENR_4_4_EN.pdf"
+
+
+def _capture_download(captured: list, content: bytes = FAKE_PDF_BYTES):
+    def fake_download(url, dest, timeout=60):
+        captured.append(url)
+        dest.write_bytes(content)
+    return patch("src.sources.irish_eaip_pdf._download_pdf", side_effect=fake_download)
+
+
+class TestFetchIrishEnr44CycleFallback:
+    def test_cycle_pdf_url(self):
+        assert _cycle_pdf_url(CYCLE_2612) == CYCLE_2612_PDF_URL
+
+    def test_no_link_uses_cycle_url(self, tmp_path):
+        captured = []
+        with _patch_fetch_page("<html><p>no link</p></html>"), _capture_download(captured):
+            result = fetch_irish_enr44(tmp_path, cycle=CYCLE_2612)
+        assert result == tmp_path / PDF_FILENAME
+        assert captured == [CYCLE_2612_PDF_URL]
+
+    def test_page_error_uses_cycle_url(self, tmp_path):
+        captured = []
+        err = urllib.error.HTTPError("url", 503, "Service Unavailable", {}, None)
+        with patch("src.sources.irish_eaip_pdf._fetch_page", side_effect=err), _capture_download(captured):
+            result = fetch_irish_enr44(tmp_path, cycle=CYCLE_2612)
+        assert result is not None
+        assert captured == [CYCLE_2612_PDF_URL]
+
+    def test_package_link_preferred_over_cycle_url(self, tmp_path):
+        captured = []
+        with _patch_fetch_page(_make_iaip_page()), _capture_download(captured):
+            fetch_irish_enr44(tmp_path, cycle=CYCLE_2612)
+        assert captured == [FAKE_PDF_URL]
+
+    def test_cycle_base_url_override(self, tmp_path):
+        captured = []
+        with _patch_fetch_page("<html></html>"), _capture_download(captured):
+            fetch_irish_enr44(tmp_path, cycle=CYCLE_2612, cycle_base_url="https://mirror.example/AIRAC/")
+        assert captured == ["https://mirror.example/AIRAC/2026-11-26-AIRAC/pdf/EI_ENR_4_4_EN.pdf"]
+
+    def test_future_cycle_404_returns_none(self, tmp_path):
+        err = urllib.error.HTTPError("url", 404, "Not Found", {}, None)
+        with _patch_fetch_page("<html></html>"), patch("src.sources.irish_eaip_pdf._download_pdf", side_effect=err):
+            result = fetch_irish_enr44(tmp_path, cycle=CYCLE_2612)
+        assert result is None
+        assert not (tmp_path / PDF_FILENAME).exists()
+
+    def test_cycle_url_non_pdf_is_discarded(self, tmp_path):
+        with _patch_fetch_page("<html></html>"), _capture_download([], b"<html>not found</html>"):
+            result = fetch_irish_enr44(tmp_path, cycle=CYCLE_2612)
+        assert result is None
         assert not (tmp_path / PDF_FILENAME).exists()

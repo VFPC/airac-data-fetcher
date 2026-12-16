@@ -311,7 +311,9 @@ def fetch(cycle: str | None, skip_sct: bool, force: bool) -> None:
     kwargs_ie: dict = {}
     if cfg.sources.irish_eaip.page_url:
         kwargs_ie["page_url"] = cfg.sources.irish_eaip.page_url
-    ie_path = fetch_irish_enr44(work_dir, **kwargs_ie)
+    if cfg.sources.irish_eaip.html_base_url:
+        kwargs_ie["cycle_base_url"] = cfg.sources.irish_eaip.html_base_url
+    ie_path = fetch_irish_enr44(work_dir, cycle=target, **kwargs_ie)
     if ie_path:
         _ok(ie_path.name)
         cli_logger.info("EI_ENR_4_4_EN.pdf written to %s", ie_path)

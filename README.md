@@ -160,7 +160,7 @@ curation started from.
 | `Notes.csv` | Converted from the NATS SRD Excel workbook; an existing one is kept unless `--force` |
 | `EI-ENR-4.4-en-IE.html` | AirNav Ireland eAIP cycle HTML fetch, when available |
 | `FR-ENR-4.4-fr-FR.html` | SIA France eAIP cycle HTML fetch, when available |
-| `EI_ENR_4_4_EN.pdf` | Irish IAIP package page fetch, when available |
+| `EI_ENR_4_4_EN.pdf` | Irish IAIP package page link, or the cycle's eAIP `pdf/` folder, when available |
 | `RAD_YYNN_vM_N.xlsx` | EUROCONTROL RAD workbook discovered from the RAD index page |
 
 ---
@@ -208,6 +208,8 @@ The GitHub releases API for `VATSIM-UK/uk-controller-pack` is queried. The most 
 ### Foreign ENR 4.4 support files
 
 Irish and French ENR 4.4 HTML files are fetched only after the provider's publication page exposes the target AIRAC cycle. AirNav Ireland is discovered from its AIRAC portal; SIA France is discovered from its eAIP product listing before the ENR 4.4 HTML path is derived. This prevents rehearsal runs for a future AIRAC from accidentally pulling the current cycle's foreign data. These fetches are non-fatal because the foreign AIP pages can lag during cycle turnover. [`RULE:IRISH-EAIP-ENR44-HTML-URL`] [`RULE:FRENCH-EAIP-ENR44-HTML-URL`]
+
+Since 2026 the AirNav portal index is a frameset stub with no links, and the IAIP package page no longer links the PDFs. When either gives no link, the fetcher builds the target cycle's own URLs: `https://www.airnav.ie/AIRAC/{effective}-AIRAC/html/eAIP/EI-ENR-4.4-en-IE.html` and `.../{effective}-AIRAC/pdf/EI_ENR_4_4_EN.pdf`. Both contain the target cycle's effective date, so they cannot return another cycle's data. AirNav only keeps the current cycle online: a fetch made before the effective date gets a 404 and the step is skipped, so re-fetch these on or after the effective date. A PDF download that is not a PDF is discarded. [`RULE:IRISH-EAIP-ENR44-URL`]
 
 ### EUROCONTROL RAD workbook
 
