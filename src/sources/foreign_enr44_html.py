@@ -230,19 +230,18 @@ def fetch_irish_enr44_html(
     page_timeout: int = 30,
     timeout: int = 60,
 ) -> Path | None:
-    """Fetch EI-ENR-4.4-en-IE.html for *cycle* into *dest_dir*."""
+    """Fetch EI-ENR-4.4-en-IE.html for *cycle* into *dest_dir*.
+
+    The portal index is tried first. If it gives no link (AirNav replaced it
+    with a frameset stub in 2026) the cycle URL is built directly; AirNav only
+    serves the current cycle there, so a future cycle still comes back 404.
+    """
     dest_dir.mkdir(parents=True, exist_ok=True)
     try:
         url = _resolve_irish_enr44_url(cycle, base_url=base_url, timeout=page_timeout)
-    except Enr44HtmlLinkNotFound as exc:
-        logger.warning("%s", exc)
-        return None
-    except urllib.error.HTTPError as exc:
-        logger.warning("HTTP %d fetching Irish AIRAC portal - ENR 4.4 HTML skipped", exc.code)
-        return None
-    except urllib.error.URLError as exc:
-        logger.warning("Network error fetching Irish AIRAC portal - ENR 4.4 HTML skipped: %s", exc.reason)
-        return None
+    except (Enr44HtmlLinkNotFound, urllib.error.URLError) as exc:
+        url = _irish_enr44_url(cycle, base_url=base_url)
+        logger.info("Irish AIRAC portal gave no ENR 4.4 link (%s); trying the cycle URL", exc)
     dest = dest_dir / IRISH_ENR44_HTML_FILENAME
     logger.info("Fetching Irish ENR 4.4 HTML: %s", url)
     return _fetch_enr44_html(url, dest, "Irish", timeout=timeout)

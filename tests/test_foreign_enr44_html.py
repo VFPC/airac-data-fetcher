@@ -178,14 +178,57 @@ def test_fetch_french_enr44_html_writes_expected_file(tmp_path):
     assert "https://french.example/media/dvd/eAIP_19_MAR_2026" in result.read_text(encoding="utf-8")
 
 
-def test_fetch_irish_enr44_html_returns_none_on_http_error(tmp_path):
+def test_fetch_irish_enr44_html_returns_none_when_portal_and_cycle_url_fail(tmp_path):
     err = urllib.error.HTTPError("https://example.test", 404, "not found", hdrs=None, fp=None)
 
-    with patch("src.sources.foreign_enr44_html._resolve_irish_enr44_url", side_effect=err):
+    with (
+        patch("src.sources.foreign_enr44_html._resolve_irish_enr44_url", side_effect=err),
+        patch("src.sources.foreign_enr44_html._download_html", side_effect=err),
+    ):
         result = fetch_irish_enr44_html(CYCLE_2603, tmp_path)
 
     assert result is None
     assert not (tmp_path / IRISH_ENR44_HTML_FILENAME).exists()
+
+
+def test_fetch_irish_enr44_html_falls_back_to_cycle_url_when_portal_has_no_link(tmp_path):
+    captured = []
+
+    def fake_download(url: str, dest: Path, timeout: int = 60) -> None:
+        captured.append(url)
+        dest.write_text("<html>ENR 4.4</html>", encoding="utf-8")
+
+    with (
+        patch(
+            "src.sources.foreign_enr44_html._resolve_irish_enr44_url",
+            side_effect=Enr44HtmlLinkNotFound("frameset stub"),
+        ),
+        patch("src.sources.foreign_enr44_html._download_html", side_effect=fake_download),
+    ):
+        result = fetch_irish_enr44_html(CYCLE_2603, tmp_path, base_url="https://irish.example/AIRAC")
+
+    assert result == tmp_path / IRISH_ENR44_HTML_FILENAME
+    assert captured == ["https://irish.example/AIRAC/2026-03-19-AIRAC/html/eAIP/EI-ENR-4.4-en-IE.html"]
+
+
+def test_fetch_irish_enr44_html_falls_back_to_cycle_url_when_portal_unreachable(tmp_path):
+    captured = []
+
+    def fake_download(url: str, dest: Path, timeout: int = 60) -> None:
+        captured.append(url)
+        dest.write_text("<html>ENR 4.4</html>", encoding="utf-8")
+
+    with (
+        patch(
+            "src.sources.foreign_enr44_html._resolve_irish_enr44_url",
+            side_effect=urllib.error.URLError("connection refused"),
+        ),
+        patch("src.sources.foreign_enr44_html._download_html", side_effect=fake_download),
+    ):
+        result = fetch_irish_enr44_html(CYCLE_2603, tmp_path)
+
+    assert result is not None
+    assert captured == [_irish_enr44_url(CYCLE_2603)]
 
 
 def test_fetch_french_enr44_html_returns_none_on_url_error(tmp_path):

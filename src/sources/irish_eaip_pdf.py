@@ -15,6 +15,14 @@ The page is fetched as static HTML (no JS rendering required — the ENR
 links are present in the raw markup).  The GUID is extracted by regex and
 the PDF downloaded directly.
 
+In 2026 the package page stopped linking the PDFs.  When it gives no link,
+the cycle's own eAIP folder is tried instead:
+
+    # [RULE:IRISH-EAIP-ENR44-URL]
+    https://www.airnav.ie/AIRAC/{effective}-AIRAC/pdf/EI_ENR_4_4_EN.pdf
+
+AirNav only keeps the current cycle there, so a future cycle comes back 404.
+
 Because the Irish AIP is an external dependency outside our control, all
 errors are non-fatal: a warning is logged and the overall fetch continues.
 The GUID that was downloaded is logged so that re-runs can detect whether
@@ -32,6 +40,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from src.airac import AiracCycle
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -44,6 +54,8 @@ _IAIP_PACKAGE_URL = (
     "/air-traffic-management/aeronautical-information-management/aip-package"
 )
 _BASE_URL = "https://www.airnav.ie"
+# [RULE:IRISH-EAIP-ENR44-URL]
+_CYCLE_BASE_URL = "https://www.airnav.ie/AIRAC"
 
 # Regex to locate the ENR 4.4 PDF link within the page HTML.
 # Matches: getattachment/{GUID}/EI_ENR_4_4_EN.pdf
@@ -110,10 +122,41 @@ def _download_pdf(url: str, dest: Path, timeout: int = 60) -> None:
 # Public API
 # ---------------------------------------------------------------------------
 
+def _cycle_pdf_url(cycle: AiracCycle, base_url: str = _CYCLE_BASE_URL) -> str:
+    """Return the cycle-folder URL of EI_ENR_4_4_EN.pdf for *cycle*."""
+    return (
+        f"{base_url.rstrip('/')}/{cycle.effective_date.isoformat()}-AIRAC"
+        f"/pdf/{PDF_FILENAME}"
+    )
+
+
+def _find_package_pdf_url(page_url: str, page_timeout: int) -> tuple[str, str]:
+    """Return (pdf_url, guid) from the IAIP package page.
+
+    Raises IrishEaipFetchError when the page cannot be read or has no link.
+    """
+    try:
+        logger.info("Fetching Irish IAIP package page: %s", page_url)
+        html = _fetch_page(page_url, timeout=page_timeout)
+    except urllib.error.HTTPError as exc:
+        raise IrishEaipFetchError(
+            f"HTTP {exc.code} fetching Irish IAIP page: {page_url}"
+        ) from exc
+    except urllib.error.URLError as exc:
+        raise IrishEaipFetchError(
+            f"Network error fetching Irish IAIP page: {exc.reason}"
+        ) from exc
+
+    parsed = urllib.parse.urlparse(page_url)
+    return _find_enr44_url(html, base_url=f"{parsed.scheme}://{parsed.netloc}")
+
+
 def fetch_irish_enr44(
     dest_dir: Path,
     *,
+    cycle: AiracCycle | None = None,
     page_url: str = _IAIP_PACKAGE_URL,
+    cycle_base_url: str = _CYCLE_BASE_URL,
     page_timeout: int = 30,
     pdf_timeout: int = 60,
 ) -> Path | None:
@@ -123,12 +166,15 @@ def fetch_irish_enr44(
     fetch fails (warning is logged; the overall pipeline is not aborted).
 
     Args:
-        dest_dir:     Directory where EI_ENR_4_4_EN.pdf will be written.
-                      Created if it does not exist.
-        page_url:     URL of the AirNav Ireland IAIP package page.
-                      Override for testing or if AirNav changes the URL.
-        page_timeout: HTTP timeout in seconds for the index page fetch.
-        pdf_timeout:  HTTP timeout in seconds for the PDF download.
+        dest_dir:       Directory where EI_ENR_4_4_EN.pdf will be written.
+                        Created if it does not exist.
+        cycle:          Target cycle.  When given and the package page has no
+                        link, the cycle-folder URL is tried instead.
+        page_url:       URL of the AirNav Ireland IAIP package page.
+                        Override for testing or if AirNav changes the URL.
+        cycle_base_url: Base of the per-cycle eAIP folders.
+        page_timeout:   HTTP timeout in seconds for the index page fetch.
+        pdf_timeout:    HTTP timeout in seconds for the PDF download.
 
     The GUID embedded in the download URL is logged at INFO level so that
     re-runs within the same cycle can detect whether AirNav has silently
@@ -138,31 +184,14 @@ def fetch_irish_enr44(
     dest_path = dest_dir / PDF_FILENAME
 
     try:
-        logger.info("Fetching Irish IAIP package page: %s", page_url)
-        html = _fetch_page(page_url, timeout=page_timeout)
-    except urllib.error.HTTPError as exc:
-        logger.warning(
-            "HTTP %d fetching Irish IAIP page — EI_ENR_4_4_EN.pdf skipped: %s",
-            exc.code, page_url,
-        )
-        return None
-    except urllib.error.URLError as exc:
-        logger.warning(
-            "Network error fetching Irish IAIP page — EI_ENR_4_4_EN.pdf skipped: %s",
-            exc.reason,
-        )
-        return None
-
-    parsed = urllib.parse.urlparse(page_url)
-    base_url = f"{parsed.scheme}://{parsed.netloc}"
-
-    try:
-        pdf_url, guid = _find_enr44_url(html, base_url=base_url)
+        pdf_url, guid = _find_package_pdf_url(page_url, page_timeout)
+        logger.info("Found EI_ENR_4_4_EN.pdf (guid=%s): %s", guid, pdf_url)
     except IrishEaipFetchError as exc:
-        logger.warning("%s", exc)
-        return None
-
-    logger.info("Found EI_ENR_4_4_EN.pdf (guid=%s): %s", guid, pdf_url)
+        if cycle is None:
+            logger.warning("%s — EI_ENR_4_4_EN.pdf skipped", exc)
+            return None
+        pdf_url, guid = _cycle_pdf_url(cycle, cycle_base_url), "cycle-folder"
+        logger.info("%s; trying the cycle URL %s", exc, pdf_url)
 
     try:
         _download_pdf(pdf_url, dest_path, timeout=pdf_timeout)
@@ -178,6 +207,13 @@ def fetch_irish_enr44(
         return None
     except OSError as exc:
         logger.warning("I/O error writing EI_ENR_4_4_EN.pdf — skipped: %s", exc)
+        return None
+
+    with dest_path.open("rb") as fh:
+        is_pdf = fh.read(5) == b"%PDF-"
+    if not is_pdf:
+        dest_path.unlink()
+        logger.warning("EI_ENR_4_4_EN.pdf skipped: %s did not return a PDF", pdf_url)
         return None
 
     logger.info(
