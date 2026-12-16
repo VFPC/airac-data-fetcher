@@ -1,6 +1,6 @@
 # AIRAC Data Fetcher — Next Session Prompt
 
-_Last updated: 2026-12-06_
+_Last updated: 2026-12-16_
 
 ---
 
@@ -15,8 +15,10 @@ The ecosystem map is at `vFPC-Hub/Documentation/ecosystem.md`.
 
 ## Current State
 
-**Branch:** `main` — all issues closed, no open work (2026-12-06)
-**Tests:** 305 passing, 0 skipped
+**Branch:** `main` — no open work; VFP-455 and VFP-456 closed 2026-12-16
+(Irish ENR 4.4 now fetched from the cycle URL when discovery fails; only the
+current cycle is online, so a future-cycle fetch skips it)
+**Tests:** 324 passing, 0 skipped
 **Config:** `workspace_base` (must equal `VFPC_CYCLES_ROOT`) and `archive_repo` (required)
 **Status:** Production-ready and in active use
 

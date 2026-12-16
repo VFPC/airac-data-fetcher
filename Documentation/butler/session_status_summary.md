@@ -1,8 +1,30 @@
 # AIRAC Data Fetcher — Session Status Summary
 
-_Last updated: 2026-12-08_
+_Last updated: 2026-12-16_
 
 ---
+
+### Session 2026-12-16: Irish ENR 4.4 from the cycle URL (VFP-456, PR #36); VFP-455 verified
+
+**Scope:** airac-data-fetcher, pre-2613 safety work (Hub VFP-473)
+
+- Both Irish ENR 4.4 fetches (step 7 HTML, step 8 PDF) had been skipped every
+  cycle since about 2611: AirNav's index is a frameset stub and the IAIP page
+  links no PDFs. Discovery is still tried first; when it finds nothing, the
+  fetcher builds the target cycle's URLs
+  (`.../AIRAC/{effective}-AIRAC/html/eAIP/EI-ENR-4.4-en-IE.html` and
+  `.../pdf/EI_ENR_4_4_EN.pdf`). AirNav keeps only the current cycle online,
+  so a future-cycle fetch gets 404 and skips as before. A PDF is kept only if
+  it starts with `%PDF-`. These files are FIR-boundary evidence only; no
+  template step reads them.
+- VFP-455 (future-cycle fetch aborts at the sector file) closed: a full
+  `fetch --cycle 2613 --skip-sct` into a scratch folder ran every step.
+
+**Validation:** 324 passed (10 new). Live 2612: HTML 64,930 bytes, PDF
+93,068 bytes (168 points, 0 warnings in `parse_enr44_ie.py`); 2613: both 404,
+skipped.
+
+**Commit:** `d37b90a` (squash of #36).
 
 ### Session 2026-12-08: a fetch re-run keeps curated CSVs (PR #35)
 
